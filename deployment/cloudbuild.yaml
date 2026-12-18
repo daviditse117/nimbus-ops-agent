@@ -1,0 +1,51 @@
+substitutions:
+  _REGION: us-central1
+  _SERVICE_NAME: nimbus-ops-agent
+  _REPO_NAME: nimbus-ops-agent
+  _SERVICE_ACCOUNT: nimbus-ops-agent-sa
+
+steps:
+  # 1. Run unit tests and golden evaluation dataset validation.
+  - name: python:3.13-slim
+    id: test-and-validate-evals
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        pip install --no-cache-dir -e ".[dev]"
+        pytest -v -m "not live_eval"
+        python evals/run_evals.py --mode validate
+
+  # 2. Build container image.
+  - name: gcr.io/cloud-builders/docker
+    id: build-image
+    args:
+      - build
+      - -t
+      - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/agent:${SHORT_SHA}"
+      - .
+
+  # 3. Push container image to Artifact Registry.
+  - name: gcr.io/cloud-builders/docker
+    id: push-image
+    args:
+      - push
+      - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/agent:${SHORT_SHA}"
+
+  # 4. Deploy to Cloud Run with Secret Manager injection and Cloud Trace enabled.
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: deploy-cloud-run
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - "${_SERVICE_NAME}"
+      - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/agent:${SHORT_SHA}
+      - --region=${_REGION}
+      - --service-account=${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com
+      - --no-allow-unauthenticated
+      - --set-env-vars=GOOGLE_GENAI_USE_VERTEXAI=TRUE,ENABLE_CLOUD_LOGGING=true,ENABLE_CLOUD_TRACE=true,GCP_DLP_ENABLED=true,USE_SECRET_MANAGER=true,GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY=true
+      - --set-secrets=PAGER_WEBHOOK_URL=nimbus-ops-pager-webhook:latest,SLA_LEDGER_API_KEY=nimbus-ops-sla-ledger-key:latest
+
+images:
+  - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/agent:${SHORT_SHA}"

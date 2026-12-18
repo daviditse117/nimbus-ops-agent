@@ -1,0 +1,5 @@
+project_id      = "your-gcp-project-id"
+region          = "us-central1"
+container_image = "us-central1-docker.pkg.dev/your-gcp-project-id/nimbus-ops-agent/agent:latest"
+fast_model      = "gemini-2.5-flash"
+reasoning_model = "gemini-2.5-pro"
